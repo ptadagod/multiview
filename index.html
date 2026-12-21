@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <title>Multiview — watch several YouTube videos at once</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22"><rect x="2" y="3" width="9" height="8" rx="2"/><rect x="13" y="3" width="9" height="8" rx="2"/><rect x="2" y="13" width="9" height="8" rx="2"/><rect x="13" y="13" width="9" height="8" rx="2"/></svg>
+      </span>
+      <h1>Multiview</h1>
+    </div>
+
+    <form id="add-form" class="add-form" autocomplete="off">
+      <label for="url-input" class="sr-only">YouTube URL(s)</label>
+      <input id="url-input" type="text" inputmode="url"
+             placeholder="Paste one or more YouTube links…" />
+      <button type="submit" class="btn primary">Add</button>
+    </form>
+  </header>
+
+  <div id="message" class="message" role="status" aria-live="polite" hidden></div>
+
+  <section class="toolbar" aria-label="Layout controls">
+    <div class="group">
+      <span class="group-label" id="cols-label">Columns</span>
+      <div class="segmented" role="radiogroup" aria-labelledby="cols-label" id="cols">
+        <button type="button" role="radio" data-cols="auto">Auto</button>
+        <button type="button" role="radio" data-cols="1">1</button>
+        <button type="button" role="radio" data-cols="2">2</button>
+        <button type="button" role="radio" data-cols="3">3</button>
+        <button type="button" role="radio" data-cols="4">4</button>
+        <button type="button" role="radio" data-cols="5">5</button>
+      </div>
+    </div>
+
+    <div class="group">
+      <button type="button" class="btn" id="play-all" title="Play all videos">▶ Play all</button>
+      <button type="button" class="btn" id="pause-all" title="Pause all videos">❚❚ Pause all</button>
+      <button type="button" class="btn" id="mute-all" title="Mute all videos">Mute all</button>
+      <button type="button" class="btn" id="unmute-all" title="Unmute all videos">Unmute all</button>
+    </div>
+
+    <div class="group">
+      <button type="button" class="btn" id="setups-btn" aria-haspopup="dialog" aria-controls="setups">Saved setups</button>
+      <button type="button" class="btn danger-ghost" id="clear-all">Clear all</button>
+    </div>
+  </section>
+
+  <main>
+    <div id="grid" class="grid" data-cols="auto" aria-live="off"></div>
+
+    <div id="empty" class="empty">
+      <h2>No videos yet</h2>
+      <p>Paste a YouTube link above and press <kbd>Add</kbd>. You can paste several links at once, separated by spaces or new lines.</p>
+      <p class="hint">Supported: <code>youtube.com/watch?v=…</code>, <code>youtu.be/…</code>, <code>/shorts/…</code>, <code>/live/…</code>, <code>/embed/…</code>, or a bare 11-character video ID.</p>
+      <button type="button" class="btn" id="demo-btn">Try with sample videos</button>
+    </div>
+  </main>
+
+  <dialog id="setups" class="setups">
+    <form method="dialog" class="setups-inner">
+      <header>
+        <h2>Saved setups</h2>
+        <button class="icon-btn" value="close" aria-label="Close">✕</button>
+      </header>
+      <p class="muted">Your current grid is always auto-saved in this browser. Save named setups here to switch between them. Nothing leaves your device.</p>
+      <div class="save-row">
+        <label for="setup-name" class="sr-only">Setup name</label>
+        <input id="setup-name" type="text" placeholder="Name this setup, e.g. “Morning news”" maxlength="60" />
+        <button type="button" class="btn primary" id="save-setup">Save current</button>
+      </div>
+      <ul id="setup-list" class="setup-list"></ul>
+      <div class="io-row">
+        <button type="button" class="btn" id="export-btn">Export to file</button>
+        <label class="btn" for="import-file">Import from file</label>
+        <input id="import-file" type="file" accept="application/json,.json" hidden />
+      </div>
+    </form>
+  </dialog>
+
+  <template id="card-tpl">
+    <article class="card" draggable="false">
+      <div class="card-head">
+        <button type="button" class="handle icon-btn" aria-label="Drag to reorder" title="Drag to reorder">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>
+        </button>
+        <h3 class="title">Loading…</h3>
+        <div class="card-actions">
+          <button type="button" class="icon-btn move-left" aria-label="Move earlier" title="Move earlier">‹</button>
+          <button type="button" class="icon-btn move-right" aria-label="Move later" title="Move later">›</button>
+          <a class="icon-btn open-yt" target="_blank" rel="noopener" aria-label="Open on YouTube" title="Open on YouTube">↗</a>
+          <button type="button" class="icon-btn remove" aria-label="Remove video" title="Remove video">✕</button>
+        </div>
+      </div>
+      <div class="frame"><div class="player"></div><div class="frame-error" hidden></div></div>
+    </article>
+  </template>
+
+  <footer class="foot">
+    Videos play through YouTube’s official embedded player. Tip: drag the ⠿ handle to reorder, or use ‹ ›.
+  </footer>
+
+  <script src="app.js"></script>
+  <script src="https://www.youtube.com/iframe_api" async></script>
+</body>
+</html>
