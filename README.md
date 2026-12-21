@@ -2,7 +2,11 @@
 
 Watch several YouTube videos on one page at the same time. No account, no build step: it's plain HTML, CSS and JavaScript using YouTube's official IFrame Player API.
 
-## Run it
+## Use it online
+
+Live at **https://ptadagod.github.io/multiview/** (GitHub Pages, updates on every push to `main`).
+
+## Run it locally
 
 YouTube embeds need the page to be served over http(s), not opened as a `file://`. From this folder:
 
