@@ -254,3 +254,15 @@ body.is-dragging { user-select: none; cursor: grabbing; }
 
 /* elements with their own display value still honour [hidden] */
 .grid[hidden], .message[hidden] { display: none; }
+
+/* platform badge on each tile */
+.badge {
+  flex-shrink: 0;
+  font-size: 10.5px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase;
+  padding: 2px 6px; border-radius: 5px;
+  color: #fff; background: #e02a35;
+}
+.card[data-platform="twitch"] .badge { background: #9146ff; }
+.badge[data-status="live"] { background: #e91916 !important; }
+.badge[data-status="live"]::before { content: "● "; }
+.badge[data-status="offline"] { background: var(--panel-2) !important; color: var(--muted); border: 1px solid var(--border); }

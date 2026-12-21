@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
-  <title>Multiview — watch several YouTube videos at once</title>
+  <title>Multiview — watch several YouTube videos and Twitch streams at once</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -17,9 +17,9 @@
     </div>
 
     <form id="add-form" class="add-form" autocomplete="off">
-      <label for="url-input" class="sr-only">YouTube URL(s)</label>
+      <label for="url-input" class="sr-only">YouTube or Twitch link(s)</label>
       <input id="url-input" type="text" inputmode="url"
-             placeholder="Paste one or more YouTube links…" />
+             placeholder="Paste YouTube or Twitch links…" />
       <button type="submit" class="btn primary">Add</button>
     </form>
   </header>
@@ -57,8 +57,9 @@
 
     <div id="empty" class="empty">
       <h2>No videos yet</h2>
-      <p>Paste a YouTube link above and press <kbd>Add</kbd>. You can paste several links at once, separated by spaces or new lines.</p>
-      <p class="hint">Supported: <code>youtube.com/watch?v=…</code>, <code>youtu.be/…</code>, <code>/shorts/…</code>, <code>/live/…</code>, <code>/embed/…</code>, or a bare 11-character video ID.</p>
+      <p>Paste a YouTube or Twitch link above and press <kbd>Add</kbd>. You can paste several links at once, separated by spaces or new lines.</p>
+      <p class="hint"><strong>YouTube:</strong> <code>youtube.com/watch?v=…</code>, <code>youtu.be/…</code>, <code>/shorts/…</code>, <code>/live/…</code>, <code>/embed/…</code>, or a bare 11-character video ID.</p>
+      <p class="hint"><strong>Twitch:</strong> live channels <code>twitch.tv/name</code>, past broadcasts <code>twitch.tv/videos/…</code>, and clips <code>clips.twitch.tv/…</code>.</p>
       <button type="button" class="btn" id="demo-btn">Try with sample videos</button>
     </div>
   </main>
@@ -90,6 +91,7 @@
         <button type="button" class="handle icon-btn" aria-label="Drag to reorder" title="Drag to reorder">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>
         </button>
+        <span class="badge"></span>
         <h3 class="title">Loading…</h3>
         <div class="card-actions">
           <button type="button" class="icon-btn move-left" aria-label="Move earlier" title="Move earlier">‹</button>
@@ -103,7 +105,7 @@
   </template>
 
   <footer class="foot">
-    Videos play through YouTube’s official embedded player. Tip: drag the ⠿ handle to reorder, or use ‹ ›.
+    Videos play through YouTube’s and Twitch’s official embedded players. Tip: drag the ⠿ handle to reorder, or use ‹ ›.
   </footer>
 
   <script src="app.js"></script>

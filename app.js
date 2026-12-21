@@ -1,5 +1,6 @@
-/* Multiview — watch several YouTube videos at once.
- * Plain JS, no build step. Uses the official YouTube IFrame Player API.
+/* Multiview — watch several YouTube videos and Twitch streams at once.
+ * Plain JS, no build step. Uses the official YouTube IFrame Player API
+ * and the official Twitch embed.
  */
 (() => {
   "use strict";
@@ -21,7 +22,7 @@
   const dialog = $("#setups");
 
   // ---------- state ----------
-  /** @type {{uid:string,id:string,start:number,title:string}[]} */
+  /** @type {{uid:string,platform:'youtube'|'twitch',kind:'video'|'channel'|'clip',id:string,start:number,title:string}[]} */
   let items = [];
   let cols = "auto";
   /** uid -> { card, player, ready, error } */
@@ -44,11 +45,19 @@
     return (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0);
   }
 
-  /** Returns {ok:true,id,start} or {ok:false,reason} */
-  function parseYouTube(raw) {
+  const TW_HOSTS = new Set(["twitch.tv", "www.twitch.tv", "m.twitch.tv", "go.twitch.tv", "clips.twitch.tv", "player.twitch.tv"]);
+  const TW_CHANNEL_RE = /^[A-Za-z0-9_]{2,25}$/;
+  const TW_VIDEO_RE = /^\d{5,}$/;
+  const TW_CLIP_RE = /^[A-Za-z0-9_-]{3,100}$/;
+  // twitch.tv/<these> are site pages, not channels
+  const TW_RESERVED = new Set(["directory", "search", "settings", "p", "downloads", "jobs", "store", "turbo", "prime",
+    "subscriptions", "inventory", "wallet", "drops", "friends", "messages", "following", "login", "signup", "logout", "privacy", "legal", "videos", "clip", "embed", "moderator"]);
+
+  /** Returns {ok:true,platform,kind,id,start} or {ok:false,reason} */
+  function parseLink(raw) {
     const text = raw.trim();
     if (!text) return { ok: false, reason: "Empty input." };
-    if (ID_RE.test(text)) return { ok: true, id: text, start: 0 };
+    if (ID_RE.test(text)) return { ok: true, platform: "youtube", kind: "video", id: text, start: 0 };
 
     let url;
     try {
@@ -57,9 +66,44 @@
       return { ok: false, reason: "That doesn’t look like a web address." };
     }
     const host = url.hostname.toLowerCase();
+    if (TW_HOSTS.has(host)) return parseTwitch(url, host);
     if (!YT_HOSTS.has(host)) {
-      return { ok: false, reason: `“${host}” isn’t a YouTube link. Only YouTube videos can be embedded.` };
+      return { ok: false, reason: `“${host}” isn’t a YouTube or Twitch link. Only those can be embedded.` };
     }
+    return parseYouTube(url, host);
+  }
+
+  function parseTwitch(url, host) {
+    const parts = url.pathname.split("/").filter(Boolean);
+    const q = (k) => url.searchParams.get(k);
+    const start = parseTime(q("t") || "");
+    const ok = (kind, id) => ({ ok: true, platform: "twitch", kind, id, start: kind === "video" ? start : 0 });
+    const clip = (slug) => TW_CLIP_RE.test(slug || "") ? ok("clip", slug)
+      : { ok: false, reason: "Couldn’t find the clip ID in that Twitch link." };
+
+    if (host === "clips.twitch.tv") return clip(parts[0] === "embed" ? q("clip") : parts[0]);
+    if (host === "player.twitch.tv") {
+      if (q("video")) { const v = q("video").replace(/^v/, ""); if (TW_VIDEO_RE.test(v)) return ok("video", v); }
+      if (q("channel") && TW_CHANNEL_RE.test(q("channel"))) return ok("channel", q("channel").toLowerCase());
+      return { ok: false, reason: "Couldn’t find a channel or video in that Twitch player link." };
+    }
+    if (parts.length === 0) return { ok: false, reason: "That’s the Twitch home page. Paste a channel, video or clip link." };
+    if (parts[0] === "videos") {
+      return TW_VIDEO_RE.test(parts[1] || "") ? ok("video", parts[1])
+        : { ok: false, reason: "Couldn’t find the video number in that Twitch link." };
+    }
+    if (parts[1] === "clip") return clip(parts[2]);
+    if (parts[1] === "v" && TW_VIDEO_RE.test(parts[2] || "")) return ok("video", parts[2]);
+    if (parts[0] === "collections") return { ok: false, reason: "Twitch collections aren’t supported. Paste a single video or channel link." };
+    if (TW_RESERVED.has(parts[0].toLowerCase())) {
+      return { ok: false, reason: "That’s a Twitch site page, not a stream. Paste a channel, video or clip link." };
+    }
+    if (TW_CHANNEL_RE.test(parts[0])) return ok("channel", parts[0].toLowerCase());
+    return { ok: false, reason: "That Twitch link doesn’t point to a channel, video or clip." };
+  }
+
+  function parseYouTube(url, host) {
+    const ok = (id, start) => ({ ok: true, platform: "youtube", kind: "video", id, start });
 
     const start = parseTime(url.searchParams.get("t") || url.searchParams.get("start") || (url.hash.match(/t=([^&]+)/) || [])[1]);
     const parts = url.pathname.split("/").filter(Boolean);
@@ -84,7 +128,25 @@
     }
     if (!id) return { ok: false, reason: "Couldn’t find a video ID in that YouTube link." };
     if (!ID_RE.test(id)) return { ok: false, reason: "The video ID in that link looks malformed (expected 11 characters)." };
-    return { ok: true, id, start };
+    return ok(id, start);
+  }
+
+  const keyOf = (i) => `${i.platform}:${i.kind}:${i.platform === "twitch" ? i.id.toLowerCase() : i.id}`;
+
+  function originalUrl(i) {
+    if (i.platform === "twitch") {
+      if (i.kind === "channel") return `https://www.twitch.tv/${i.id}`;
+      if (i.kind === "video") return `https://www.twitch.tv/videos/${i.id}${i.start ? "?t=" + i.start + "s" : ""}`;
+      return `https://clips.twitch.tv/${i.id}`;
+    }
+    return `https://www.youtube.com/watch?v=${i.id}${i.start ? "&t=" + i.start + "s" : ""}`;
+  }
+
+  function fallbackTitle(i) {
+    if (i.platform !== "twitch") return "";
+    if (i.kind === "channel") return i.id;
+    if (i.kind === "video") return `Twitch video ${i.id}`;
+    return `Twitch clip: ${i.id}`;
   }
 
   // ---------- messages ----------
@@ -106,14 +168,33 @@
   function safeSet(key, value) {
     try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; }
   }
-  const snapshot = () => ({ cols, items: items.map(({ id, start, title }) => ({ id, start, title })) });
+  const snapshot = () => ({
+    cols,
+    items: items.map(({ platform, kind, id, start, title }) => ({ platform, kind, id, start, title })),
+  });
   function persist() { safeSet(STORE_KEY, snapshot()); }
+
+  function validItem(v) {
+    if (!v || typeof v.id !== "string") return false;
+    if (v.platform === "twitch") {
+      return (v.kind === "channel" && TW_CHANNEL_RE.test(v.id)) || (v.kind === "video" && TW_VIDEO_RE.test(v.id))
+        || (v.kind === "clip" && TW_CLIP_RE.test(v.id));
+    }
+    return ID_RE.test(v.id); // YouTube (older saves have no platform field)
+  }
 
   function sanitizeSetup(data) {
     if (!data || !Array.isArray(data.items)) return null;
-    const clean = data.items
-      .filter((v) => v && typeof v.id === "string" && ID_RE.test(v.id))
-      .map((v) => ({ id: v.id, start: Math.max(0, parseInt(v.start, 10) || 0), title: typeof v.title === "string" ? v.title.slice(0, 200) : "" }));
+    const clean = data.items.filter(validItem).map((v) => {
+      const tw = v.platform === "twitch";
+      return {
+        platform: tw ? "twitch" : "youtube",
+        kind: tw ? v.kind : "video",
+        id: v.id,
+        start: Math.max(0, parseInt(v.start, 10) || 0),
+        title: typeof v.title === "string" ? v.title.slice(0, 200) : "",
+      };
+    });
     return { cols: COL_OPTIONS.includes(String(data.cols)) ? String(data.cols) : "auto", items: clean };
   }
 
@@ -124,7 +205,7 @@
   };
   // If the API script fails to load (offline, blocked), tell the user.
   setTimeout(() => {
-    if (!apiReady && items.length) {
+    if (!apiReady && items.some((i) => i.platform === "youtube")) {
       showMessage("error", "The YouTube player couldn’t load. Check your connection or any content blocker, then reload the page.", { sticky: true });
     }
   }, 10000);
@@ -138,10 +219,91 @@
     153: "YouTube refused the embed because the page has no origin. Run the site from a local web server (see README) instead of opening the file directly.",
   };
 
+  // ---------- Twitch embed ----------
+  let twitchLoad = null;
+  function loadTwitch() {
+    if (!twitchLoad) {
+      twitchLoad = new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = "https://player.twitch.tv/js/embed/v1.js";
+        s.async = true;
+        s.onload = () => (window.Twitch && Twitch.Player ? resolve() : reject());
+        s.onerror = reject;
+        document.head.appendChild(s);
+      });
+      twitchLoad.catch(() => { twitchLoad = null; });
+    }
+    return twitchLoad;
+  }
+
+  async function createTwitchPlayer(uid) {
+    const view = views.get(uid);
+    const item = items.find((i) => i.uid === uid);
+    if (!view || !item) return;
+    // Twitch only allows embedding on a named host that the embed lists as its "parent".
+    const parent = location.hostname;
+    if (!parent) {
+      showFrameError(uid, "Twitch only plays on a page served from a web address. Run the site from a local web server (see README).");
+      return;
+    }
+    if (!item.title) setTitle(uid, fallbackTitle(item));
+
+    if (item.kind === "clip") {
+      // Clips have no JS player API: plain iframe, which Twitch supports for clips.
+      const f = document.createElement("iframe");
+      f.src = `https://clips.twitch.tv/embed?clip=${encodeURIComponent(item.id)}&parent=${encodeURIComponent(parent)}&autoplay=false`;
+      f.allowFullscreen = true;
+      f.title = item.title;
+      $(".player", view.card).replaceWith(f);
+      view.iframe = f;
+      return;
+    }
+
+    try {
+      await loadTwitch();
+    } catch {
+      showFrameError(uid, "The Twitch player couldn’t load. Check your connection or any content blocker, then reload the page.");
+      return;
+    }
+    if (!views.has(uid)) return; // removed while loading
+    const opts = { width: "100%", height: "100%", parent: [parent], autoplay: false, muted: false };
+    if (item.kind === "channel") opts.channel = item.id;
+    else { opts.video = item.id; if (item.start) opts.time = `${item.start}s`; }
+    const player = new Twitch.Player($(".player", view.card), opts);
+    view.player = player;
+    player.addEventListener(Twitch.Player.READY, () => {
+      view.ready = true;
+      const f = $(".frame iframe", view.card);
+      if (f) f.title = item.title || "Twitch player";
+    });
+    if (item.kind === "channel") {
+      player.addEventListener(Twitch.Player.ONLINE, () => setStatus(uid, "live"));
+      player.addEventListener(Twitch.Player.OFFLINE, () => setStatus(uid, "offline"));
+    }
+  }
+
+  function setStatus(uid, status) {
+    const view = views.get(uid);
+    if (!view) return;
+    const b = $(".badge", view.card);
+    b.dataset.status = status;
+    b.textContent = status === "live" ? "LIVE" : "Offline";
+    b.title = status === "live" ? "Channel is live now" : "Channel is offline";
+  }
+
+  // Uniform controls across both players.
+  const control = {
+    play: (v) => (v.platform === "twitch" ? v.player.play() : v.player.playVideo()),
+    pause: (v) => (v.platform === "twitch" ? v.player.pause() : v.player.pauseVideo()),
+    mute: (v) => (v.platform === "twitch" ? v.player.setMuted(true) : v.player.mute()),
+    unmute: (v) => (v.platform === "twitch" ? v.player.setMuted(false) : v.player.unMute()),
+  };
+
   function createPlayer(uid) {
     const view = views.get(uid);
     const item = items.find((i) => i.uid === uid);
     if (!view || !item) return;
+    if (item.platform === "twitch") { createTwitchPlayer(uid); return; }
     const host = $(".player", view.card);
     const vars = { playsinline: 1, rel: 0, modestbranding: 1 };
     if (item.start) vars.start = item.start;
@@ -175,7 +337,7 @@
 
   async function fetchTitle(uid) {
     const item = items.find((i) => i.uid === uid);
-    if (!item || item.title) return;
+    if (!item || item.title || item.platform !== "youtube") return;
     try {
       const r = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent("https://www.youtube.com/watch?v=" + item.id)}`);
       if (!r.ok) return;
@@ -204,7 +366,7 @@
     view.error = true;
     const box = $(".frame-error", view.card);
     box.innerHTML = `<strong>Can’t play here</strong><span>${esc(text)}</span>
-      <span><a href="https://www.youtube.com/watch?v=${item.id}" target="_blank" rel="noopener">Open on YouTube</a> · <button type="button" class="btn remove-inline">Remove</button></span>`;
+      <span><a href="${esc(originalUrl(item))}" target="_blank" rel="noopener">Open on ${item.platform === "twitch" ? "Twitch" : "YouTube"}</a> · <button type="button" class="btn remove-inline">Remove</button></span>`;
     box.hidden = false;
     $(".remove-inline", box).onclick = () => removeItem(uid);
     if (!item.title) $(".title", view.card).textContent = "Unavailable video";
@@ -218,9 +380,15 @@
     const card = tpl.content.firstElementChild.cloneNode(true);
     card.dataset.uid = item.uid;
     const title = $(".title", card);
-    title.textContent = item.title || "Loading title…";
+    title.textContent = item.title || fallbackTitle(item) || "Loading title…";
     if (item.title) title.title = item.title;
-    $(".open-yt", card).href = `https://www.youtube.com/watch?v=${item.id}${item.start ? "&t=" + item.start + "s" : ""}`;
+    const badge = $(".badge", card);
+    badge.textContent = item.platform === "twitch" ? (item.kind === "clip" ? "Clip" : "Twitch") : "YouTube";
+    card.dataset.platform = item.platform;
+    const open = $(".open-yt", card);
+    open.href = originalUrl(item);
+    open.title = `Open on ${item.platform === "twitch" ? "Twitch" : "YouTube"}`;
+    open.setAttribute("aria-label", open.title);
     $(".remove", card).onclick = () => removeItem(item.uid);
     $(".move-left", card).onclick = () => moveBy(item.uid, -1);
     $(".move-right", card).onclick = () => moveBy(item.uid, 1);
@@ -248,9 +416,9 @@
       if (!view) {
         const card = buildCard(item);
         grid.appendChild(card);
-        view = { card, player: null, ready: false, error: false };
+        view = { card, player: null, ready: false, error: false, platform: item.platform };
         views.set(item.uid, view);
-        if (apiReady) createPlayer(item.uid);
+        if (apiReady || item.platform === "twitch") createPlayer(item.uid);
         else pendingPlayers.push(item.uid);
       }
       view.card.style.order = idx;
@@ -270,13 +438,14 @@
   // ---------- actions ----------
   function addFromText(text) {
     const tokens = text.split(/[\s,]+/).filter(Boolean);
-    if (!tokens.length) { showMessage("error", "Paste a YouTube video link first."); return; }
+    if (!tokens.length) { showMessage("error", "Paste a YouTube or Twitch link first."); return; }
     const added = [], problems = [], dupes = [];
     for (const t of tokens) {
-      const r = parseYouTube(t);
+      const r = parseLink(t);
       if (!r.ok) { problems.push({ t, reason: r.reason }); continue; }
-      if (items.some((i) => i.id === r.id) || added.some((a) => a.id === r.id)) { dupes.push(t); continue; }
-      added.push({ uid: newUid(), id: r.id, start: r.start, title: "" });
+      const k = keyOf(r);
+      if (items.some((i) => keyOf(i) === k) || added.some((a) => keyOf(a) === k)) { dupes.push(t); continue; }
+      added.push({ uid: newUid(), platform: r.platform, kind: r.kind, id: r.id, start: r.start, title: "" });
     }
     items.push(...added);
     render();
@@ -332,7 +501,7 @@
   }
 
   function eachPlayer(fn) {
-    for (const v of views.values()) if (v.ready && !v.error && v.player) { try { fn(v.player); } catch {} }
+    for (const v of views.values()) if (v.ready && !v.error && v.player) { try { fn(v); } catch {} }
   }
 
   // ---------- drag to reorder (pointer events: works with mouse, pen and touch) ----------
@@ -492,7 +661,7 @@
   input.addEventListener("paste", () => {
     // Auto-add when a single clean link is pasted into an empty box.
     if (input.value.trim()) return;
-    setTimeout(() => { if (parseYouTube(input.value).ok) addFromText(input.value); }, 0);
+    setTimeout(() => { if (parseLink(input.value).ok) addFromText(input.value); }, 0);
   });
 
   colsGroup.addEventListener("click", (e) => {
@@ -510,10 +679,10 @@
     colsGroup.querySelector(`[data-cols="${cols}"]`).focus();
   });
 
-  $("#play-all").onclick = () => eachPlayer((p) => p.playVideo());
-  $("#pause-all").onclick = () => eachPlayer((p) => p.pauseVideo());
-  $("#mute-all").onclick = () => eachPlayer((p) => p.mute());
-  $("#unmute-all").onclick = () => eachPlayer((p) => p.unMute());
+  $("#play-all").onclick = () => eachPlayer(control.play);
+  $("#pause-all").onclick = () => eachPlayer(control.pause);
+  $("#mute-all").onclick = () => eachPlayer(control.mute);
+  $("#unmute-all").onclick = () => eachPlayer(control.unmute);
   $("#clear-all").onclick = () => {
     if (!items.length || !confirm(`Remove all ${items.length} video(s) from the grid? Saved setups are kept.`)) return;
     items = [];
@@ -535,7 +704,15 @@
   // Allow sharing a grid via ?v=id1,id2 (no account needed)
   const qs = new URLSearchParams(location.search).get("v");
   if (qs) {
-    for (const id of qs.split(",")) if (ID_RE.test(id) && !items.some((i) => i.id === id)) items.push({ uid: newUid(), id, start: 0, title: "" });
+    for (const id of qs.split(",")) if (ID_RE.test(id) && !items.some((i) => i.id === id)) items.push({ uid: newUid(), platform: "youtube", kind: "video", id, start: 0, title: "" });
+  }
+  // ...and Twitch channels via ?twitch=name1,name2
+  const tq = new URLSearchParams(location.search).get("twitch");
+  if (tq) {
+    for (const raw of tq.split(",")) {
+      const id = raw.toLowerCase();
+      if (TW_CHANNEL_RE.test(id) && !items.some((i) => i.platform === "twitch" && i.id === id)) items.push({ uid: newUid(), platform: "twitch", kind: "channel", id, start: 0, title: "" });
+    }
   }
   render();
 })();
